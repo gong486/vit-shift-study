@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+.pytest_cache/
+data/
+outputs/
+*.pt
+*.pth
+*.tmp
+.env
+.idea/
+.vscode/
+.DS_Store

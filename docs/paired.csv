@@ -1,0 +1,13 @@
+run,padding,flip_4_minus_2_pp,lo95,hi95
+resnet18_increased,circular,1.200,0.915,1.485
+resnet18_original,circular,3.990,3.570,4.415
+vit_p4_aug_reg_300,circular,-1.790,-2.270,-1.315
+vit_p4_aug_reg_50,circular,-7.465,-8.080,-6.840
+vit_p4_d6_h3,circular,-7.280,-7.895,-6.655
+vit_p8_d6_h3,circular,4.940,4.385,5.485
+resnet18_increased,reflect,1.385,1.100,1.660
+resnet18_original,reflect,4.255,3.840,4.675
+vit_p4_aug_reg_300,reflect,-1.130,-1.600,-0.660
+vit_p4_aug_reg_50,reflect,-4.715,-5.325,-4.110
+vit_p4_d6_h3,reflect,-3.975,-4.570,-3.380
+vit_p8_d6_h3,reflect,5.650,5.125,6.185

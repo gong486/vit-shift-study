@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>改判的去向 · CIFAR-10 Shift Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f4ef;color:#192e36;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:0 auto;padding:5vh 4vw}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #a4b0b0;padding-bottom:12px;color:#365959;font:600 13px monospace;letter-spacing:.06em}
+h1{font-size:clamp(26px,4vw,42px);letter-spacing:-.04em;line-height:1.25;margin:30px 0 12px}
+p{color:#486067;margin:8px 0 20px}
+nav,section{display:flex;gap:18px;flex-wrap:wrap}
+select{font:inherit;padding:8px;border:1px solid #b1bfbd;color:inherit;background:white;border-radius:5px}
+label{display:grid;gap:4px;font-size:14px}
+article{margin:24px 0 16px;padding:24px;background:white;border:1px solid #d6dfdd;border-radius:12px}
+section{justify-content:space-between;font-size:14px}
+b{display:block;font-size:clamp(20px,4vw,32px);font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#chart{display:grid;grid-template-columns:repeat(8,1fr);gap:1.4%;margin:18px 0}
+button{border:0;background:transparent;cursor:pointer;min-width:0;padding:0;display:grid;gap:5px;color:#42565c;font:inherit;font-size:14px}
+button[aria-pressed=true]{font-weight:bold;color:#102931}
+button[aria-pressed=true] .stack,button:hover .stack{outline:2px solid #324650;outline-offset:3px}
+.stack{display:flex;flex-direction:column-reverse;background:#f2f5f6;height:180px;border-radius:4px;overflow:hidden}
+.lost{background:#d7663d}.fixed{background:#007f72}.other{background:#7169a6}
+i{display:inline-block;width:11px;height:11px;margin-right:7px;border-radius:2px}
+small{color:#52676b}#details{background:#e3ede9;padding:14px 16px;border-radius:6px;margin:20px 0 0;color:#173c38}
+@media(max-width:540px){article{padding:15px}section{gap:10px}section div{font-size:12px}button{font-size:12px}nav{gap:8px}select{font-size:13px}}
+</style>
+<main>
+<header><span>CIFAR-10 / SHIFT LAB</span><span>32 × 32 PX</span></header>
+<h1>改了答案，改对了吗？</h1>
+<p>每张测试图往左、往右各挪一次。点选不同的柱子，看看 20,000 次预测中哪些改变了答案。</p>
+<nav>
+<label>模型<select id="model">
+<option value="vit_p4_d6_h3">ViT / 4</option>
+<option value="vit_p8_d6_h3">ViT / 8</option>
+<option value="vit_p4_aug_reg_50">ViT / 4 + 增强 · 50 轮</option>
+<option value="vit_p4_aug_reg_300">ViT / 4 + 增强 · 300 轮</option>
+<option value="resnet18_original">ResNet-18 · 7×7</option>
+<option value="resnet18_increased">ResNet-18 · 3×3</option>
+</select></label>
+<label>边缘处理<select id="padding"><option value="reflect">镜像补边</option><option value="circular">循环平移</option></select></label>
+</nav>
+<article>
+<section aria-live="polite">
+<div>水平位移<b id="distance"></b></div><div>改判率<b id="flip"></b></div><div>平移后 Top-1<b id="accuracy"></b></div>
+</section>
+<div id="chart"></div>
+<small>横轴为位移像素数。每格满高对应 30% 的改判率。</small>
+</article>
+<section>
+<div><i class="lost"></i>对 → 错<b id="lost"></b></div>
+<div><i class="fixed"></i>错 → 对<b id="fixed"></b></div>
+<div><i class="other"></i>错 → 另一个错<b id="other"></b></div>
+</section>
+<p id="details"></p>
+<small>样本为 CIFAR-10 测试集全部 10,000 张图片。左右两个方向共用一张原图，统计以每次预测为单位。</small>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+const pct=n=>(n/200).toFixed(3)+"%";
+let selected=4;
+function update(){
+  const rows=data[el("model").value+"/"+el("padding").value];
+  const [lost,fixed,other,correct]=rows[selected-1];
+  const text={distance:selected+" px",flip:pct(lost+fixed+other),accuracy:pct(correct),lost,fixed,other};
+  for(const [key,val] of Object.entries(text)) el(key).textContent=val;
+  const diff=fixed-lost;
+  el("details").textContent="原图 Top-1 为 "+pct(correct-diff)+"。平移后净"+(diff>=0?"多":"少")+"答对 "+Math.abs(diff)+" 次。换成另一个错误类别的 "+other+" 次只影响改判率。";
+  for(const [i,row] of rows.entries()){
+    const button=el("chart").children[i];
+    const rate=pct(row[0]+row[1]+row[2]);
+    button.setAttribute("aria-label",(i+1)+" 像素，改判率 "+rate);
+    button.setAttribute("aria-pressed",i+1===selected);
+    button.title=rate;
+    button.innerHTML=`<span class="stack"><span class="lost" style="height:${row[0]/60}%"></span><span class="fixed" style="height:${row[1]/60}%"></span><span class="other" style="height:${row[2]/60}%"></span></span><span>${i+1}</span>`;
+  }
+}
+for(let d=1;d<=8;d++){
+  const button=document.createElement("button");
+  button.onclick=()=>{selected=d;update()};
+  el("chart").append(button);
+}
+el("model").onchange=el("padding").onchange=update;
+update();
+</script>
+</html>

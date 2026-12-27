@@ -1,0 +1,5 @@
+run,px,views,fixed_flips,moved_flips,max_logit_error
+vit_p4_aug_reg_300,4,20000,1387,0,4.2915344e-06
+vit_p4_aug_reg_50,4,20000,1671,0,2.3841858e-06
+vit_p4_d6_h3,4,20000,1661,0,5.2452087e-06
+vit_p8_d6_h3,8,20000,3586,0,3.3378601e-06

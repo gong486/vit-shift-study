@@ -1,0 +1,12 @@
+{
+  "test_loss": 0.40778627982139587,
+  "test_top1": 87.57000000000001,
+  "test_top5": 99.27,
+  "n": 10000,
+  "parameters": 2693578,
+  "epoch": 276,
+  "radius": 8,
+  "padding": "reflect",
+  "torch": "2.10.0.dev20251103+cu128",
+  "device": "cuda"
+}
