@@ -1,99 +1,84 @@
-# CIFAR-10 Shift Lab：Vision Transformer 与 ResNet-18 的平移敏感性分析
+# CIFAR-10 Shift Lab | Vision Transformers and ResNet-18
 
-我用 CIFAR-10 的 10,000 张测试图，对比了六组从零训练的图像分类模型。实验关注两个问题：模型对几个像素的位移有多敏感，以及 ViT 切分图像的方式和位置编码分别在其中起什么作用。
+How much does a prediction depend on where an object falls relative to a patch boundary? This study shifts 10,000 CIFAR-10 images left and right by one to eight pixels and tracks individual predictions across six classifiers trained from scratch.
 
-最值得追踪的结果出现在使用 4×4 图像块的 ViT 上。镜像补边时，水平平移从 2 像素增加到 4 像素，**改判率从 14.625% 降到 10.650%，准确率却也在下降**。这两条曲线让我把后续实验分成了两部分：先追踪哪些预测发生了变化，再单独检验整块平移时位置编码的影响。
+**A four-pixel shift changed fewer ViT/4 predictions than a two-pixel shift, yet accuracy fell.** The difference comes from which mistakes the model stopped correcting.
 
-![基础 ViT/4 在 4 像素处出现改判率低谷，ViT/8 和小图版 ResNet-18 在同一处仍然上升。中图展示准确率，右图展示循环平移对照。](docs/shifts.png)
+[Shift curves](docs/shifts.csv) · [Paired intervals](docs/paired.csv) · [Position controls](docs/position.csv) · [Reproduce the figures](#reproduce-the-figures)
 
-[逐位移结果](docs/shifts.csv) · [配对置信区间](docs/paired.csv) · [位置编码实验](docs/position.csv) · [完整实验记录](docs/protocol.md)
+![Prediction changes and accuracy by displacement, with a dip at the four-pixel patch boundary for ViT/4](docs/shifts.png)
 
-## 研究动机
+## Why four pixels?
 
-最初做分类对比时，我关心的是 32×32 的图片还能经得起多少次下采样。标准 ResNet-18 经过第一层卷积和最大池化，进入第一个残差块时，特征图只剩 8×8。把首层改成步幅为 1 的 3×3 卷积，并去掉最大池化，历史测试准确率从 84.33% 提高到 92.44%。
+A standard ResNet-18 reduces a 32 × 32 image to 8 × 8 before its first residual block. Replacing the stem with a stride-one 3 × 3 convolution and removing max pooling raised recorded test accuracy from 84.33% to 92.44%. That made the first layer an interesting place to look in the transformer as well.
 
-ViT 也在输入端做了一次影响很大的选择。4×4 的 patch 把一张图分成 64 块，8×8 的 patch 只留下 16 块。两种配置的测试准确率相差 5.64 个百分点。这个差距让我开始关注切块边界：同一条物体轮廓，落在一个块的中央和横跨两个块时，投影层接收到的像素组合会很不一样。
+ViT/4 sees 64 patches per image. ViT/8 sees 16. Shifting an image by two pixels moves an edge across half a ViT/4 patch. Four pixels bring it back into alignment with the grid. Holding the weights and images fixed makes it possible to test that difference directly.
 
-为了把这个想法变成能验证的问题，我固定模型权重和测试图片，只改变图像相对切块网格的位置。对 ViT/4 来说，移 2 像素恰好跨过半个块，移 4 像素则重新对齐网格。ViT/8 和 ResNet-18 提供了两个参照。
-
-## 个人贡献
-
-- **模型与训练。** 我参与了 ViT 和 ResNet-18 的分类对比实验。在这个仓库中，我统一了六组训练配置和权重加载入口，分开保存最佳权重与续训状态，并修正了 MixUp 训练时只按混合前第一张图计分的问题。
-- **平移实验。** 我将同一张图片的原始预测、左右平移预测和真实类别对齐，分别计算改判率、准确率和三类改判次数。统计时以原图为重采样单位，保留左右位移之间的关联。
-- **位置编码对照与复现。** 我增加了同步移动绝对位置编码的对照，比较类别与分类头输出的数值偏差，并把逐图结果做成离线交互页面。仓库中保存的类别编号足以复算曲线，无需重新训练。
-
-## 实验设计与分析
-
-### 1. 切块边界与图像补边
-
-对每张图分别向左、向右平移 1 到 8 个像素。每个距离得到 20,000 次预测。**改判率**统计平移后类别与原预测不同的比例，**Top-1 准确率**统计预测与真实标签相同的比例。
-
-| 模型 | 补边方式 | 平移 2 px 的改判率 | 平移 4 px 的改判率 | 差值（4 px − 2 px，百分点） |
+| Model | Boundary handling | Flips at 2 px | Flips at 4 px | Difference |
 | --- | --- | ---: | ---: | ---: |
-| ViT/4 | 镜像 | 14.625% | 10.650% | −3.975 |
-| ViT/8 | 镜像 | 16.345% | 21.995% | +5.650 |
-| 小图版 ResNet-18 | 镜像 | 3.235% | 4.620% | +1.385 |
-| ViT/4 | 循环 | 15.585% | 8.305% | −7.280 |
+| ViT/4 | Reflection | 14.625% | **10.650%** | −3.975 pp |
+| ViT/8 | Reflection | 16.345% | 21.995% | +5.650 pp |
+| Small-image ResNet-18 | Reflection | 3.235% | 4.620% | +1.385 pp |
+| ViT/4 | Circular | 15.585% | **8.305%** | −7.280 pp |
 
-镜像补边会在边缘添入反射出来的内容。为了检查低谷是否依赖这种处理，我又让移出画面的像素从另一侧回到图中。循环平移保留了全部像素，ViT/4 在 4 像素处的低谷依然存在。这也提供了一个能精确控制每个 patch 内容的实验条件。
+A flip is a change from the original prediction. Each distance has 20,000 predictions across both directions. Paired resampling keeps the two directions of each source image together. The dip persists when pixels wrap around the opposite edge, which preserves all image content.
 
-### 2. 改判方向与准确率
+## A more stable prediction can still be wrong
 
-我把镜像补边下 ViT/4 的每一次改判按真实标签拆开，发现了准确率继续下降的原因。
+Breaking down ViT/4 flips under reflection padding resolves the apparent contradiction.
 
-| 位移 | 对 → 错 | 错 → 对 | 错 → 另一个错 | Top-1 |
+| Shift | Correct → wrong | Wrong → correct | Wrong → different wrong | Top-1 |
 | --- | ---: | ---: | ---: | ---: |
 | 2 px | 1,204 | 1,015 | 706 | 76.385% |
 | 4 px | 974 | 632 | 524 | 75.620% |
 
-平移 4 像素时，原本正确却被改错的预测少了 230 次，但原本错误又得到纠正的预测也少了 383 次。两项抵消后，模型少答对了 153 次。这个例子解释了为什么需要同时报告稳定性和准确率。
+At four pixels, the model lost 230 fewer correct predictions. It also corrected 383 fewer mistakes. That leaves **153 fewer correct answers** overall.
 
-### 3. 绝对位置编码的同步平移
+## Moving the position embeddings with the patches
 
-循环移动一整块时，每个 patch 的像素内容都能在原图中找到。以向右移一块为例，第一列的内容来到第二列，默认会加上第二列的位置向量。我在 [position_control.py](position_control.py) 中增加了一种对照，让这个块仍然带着第一列的位置向量，同时保持 CLS token 不动。
+A circular shift of one full patch preserves the pixels inside every patch. By default, each patch picks up the embedding of its new location. The [position control](position_control.py) carries its original embedding along instead and leaves the class token fixed.
 
-| 基础模型 | 左右各移动 | 固定位置编码时改判 | 同步移动位置编码时改判 |
+| Base model | Shift in each direction | Fixed embeddings | Embeddings moved with patches |
 | --- | ---: | ---: | ---: |
-| ViT/4 | 4 px | 1,661 / 20,000 | 0 / 20,000 |
-| ViT/8 | 8 px | 3,586 / 20,000 | 0 / 20,000 |
+| ViT/4 | 4 px | 1,661 flips / 20,000 | **0 / 20,000** |
+| ViT/8 | 8 px | 3,586 flips / 20,000 | **0 / 20,000** |
 
-同步移动后，进入编码器的 patch token 只改变了顺序。自注意力中的查询、键和值一起重排，CLS 汇总的信息应当保持一致。四组 ViT 的最大 logit 绝对偏差都小于 0.000006，与这一推导相符。
+Only the order of patch tokens changes in the second condition. Queries, keys, and values move together, preserving the information aggregated by the class token. Across all four ViT configurations, the largest absolute logit difference was below 0.000006. This check requires a known, whole-patch circular shift. A partial shift changes the contents of the patches themselves.
 
-这个对照要求**已知位移、整块移动、循环补边**。半块平移会重新组合 patch 内的像素，普通照片的边缘也不会从另一侧回来。这里的零改判验证了特定条件下的重排关系，不能直接推广到任意平移。
+<details>
+<summary>Training configurations and checkpoint audit</summary>
 
-## 分类基线与实验边界
+The ViTs use six pre-LN blocks, three attention heads, 192-dimensional embeddings, and PyTorch multi-head attention. Both ResNets use torchvision. Validation Top-1 on a 5,000-image holdout selects each checkpoint.
 
-ViT 使用 6 层 Pre-LN 编码器、3 个注意力头和 192 维嵌入，注意力由 PyTorch 的 `nn.MultiheadAttention` 实现。ResNet-18 基于 torchvision 构建。每组从官方训练集中划出 5,000 张作验证，按验证 Top-1 选择权重。
-
-| 模型 | 训练轮数 | 最佳轮次 | 历史测试 Top-1 | 权重复测 Top-1 | 镜像平移 1 px 改判率 |
+| Model | Epochs | Best epoch | Logged Top-1 | Rechecked Top-1 | 1 px reflection flips |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 标准 ResNet-18 | 50 | 46 | 84.33% | 84.34% | 6.920% |
-| 小图版 ResNet-18 | 50 | 49 | **92.44%** | **92.44%** | **2.655%** |
+| ResNet-18 | 50 | 46 | 84.33% | 84.34% | 6.920% |
+| Small-image ResNet-18 | 50 | 49 | 92.44% | **92.44%** | **2.655%** |
 | ViT/4 | 50 | 42 | 77.33% | 77.33% | 12.000% |
 | ViT/8 | 50 | 45 | 71.69% | 71.69% | 10.825% |
-| ViT/4 + 增强 | 50 | 48 | 73.94% | 73.94% | 12.970% |
-| ViT/4 + 增强 | 300 | 276 | 87.57% | 87.57% | 7.045% |
+| ViT/4 + augmentation | 50 | 48 | 73.94% | 73.94% | 12.970% |
+| ViT/4 + augmentation | 300 | 276 | 87.57% | 87.57% | 7.045% |
 
-标准 ResNet-18 的历史与复测正确总数相差 1 张，旧记录没有逐图预测可供定位。平移实验统一使用复测结果作基准。
+The standard ResNet-18 counts differ by one image. The original per-image labels were unavailable for diagnosis, so shift comparisons use rechecked predictions throughout. The augmented runs combine RandAugment, MixUp, and DropPath. The cosine schedule also changes with training length. With one seed per configuration, intervals describe test-image variation for fixed checkpoints.
 
-增强组同时使用 RandAugment、MixUp 和 DropPath。50 轮和 300 轮实验的余弦学习率周期也随之改变。要单独估计增强的收益，还需要一组同样训练 300 轮的基础 ViT/4。各配置目前只有一个训练种子，配对区间只反映固定模型下测试样本的波动。
+</details>
 
-## 代码结构
+## Implementation
 
-| 模块 | 作用与数据流 |
+I contributed to the original classification experiments, then unified the six configurations, separated best and resumable checkpoints, and corrected MixUp scoring to account for both labels. The shift experiments add paired image-level analysis, the position control, and an offline explorer.
+
+| Code | Purpose |
 | --- | --- |
-| [src/vit.py](src/vit.py) · [src/cnn_baseline.py](src/cnn_baseline.py) | 定义 patch 投影、位置编码、编码器和两种 ResNet 首层。理解整块平移时，可从 `PatchEmbedding` 和 `forward_features` 开始。 |
-| [src/data.py](src/data.py) · [src/engine.py](src/engine.py) · [src/utils.py](src/utils.py) | 划分数据、应用增强、执行训练和验证，计算普通标签与 MixUp 软标签的指标。 |
-| [train.py](train.py) · [src/models.py](src/models.py) | 读取配置训练模型，写入 `best.pt` 和 `last.pt`。评估时从权重中的配置恢复模型。 |
-| [evaluate.py](evaluate.py) · [position_control.py](position_control.py) | 前者输出原图和各位移的逐图预测，后者单独检验位置编码同步移动时的输出偏差。 |
-| [analyze.py](analyze.py) · [explore.py](explore.py) | 读取 `predictions.npz`，生成统计表、配对区间、曲线和交互页面。 |
-| [reproduce.py](reproduce.py) · [tests/test_lab.py](tests/test_lab.py) | 批量评估六组权重，测试位移方向、位置重排、断点续训及归档结果。 |
+| [ViT](src/vit.py) · [CNN](src/cnn_baseline.py) | Patch projection, position embeddings, and alternative ResNet stems. |
+| [Data](src/data.py) · [Engine](src/engine.py) · [Metrics](src/utils.py) | Splits, augmentation, training, and soft-label metrics. |
+| [Training](train.py) · [Models](src/models.py) | Save and restore models from checkpoint configurations. |
+| [Evaluation](evaluate.py) · [Position control](position_control.py) | Export per-image predictions and measure logit differences. |
+| [Analysis](analyze.py) · [Explorer](explore.py) | Rebuild tables, intervals, figures, and the interactive report. |
+| [Batch evaluation](reproduce.py) · [Tests](tests/test_lab.py) | Verify shifts, position permutations, resumption, and archived results. |
 
-## 环境配置与复现
+## Reproduce the figures
 
-### 从已有预测重建图表
-
-使用 Python 3.10 或更高版本，在仓库根目录运行。此路径不需要 GPU、原始图片或训练权重。
+With Python 3.10+, the bundled predictions are enough to rebuild the analysis on CPU.
 
 ```bash
 python -m pip install numpy matplotlib
@@ -101,11 +86,12 @@ python analyze.py
 python explore.py
 ```
 
-静态结果写入 `docs/`。打开 `outputs/explorer.html` 可切换六组模型和两种补边方式，查看每个距离下的改判去向。
+Find the tables and figure in `docs/`. Open `outputs/explorer.html` to compare models, padding modes, and flip directions.
 
-### 训练与评估
+<details>
+<summary>Train and evaluate a checkpoint</summary>
 
-以下命令用一轮训练验证流程。首次运行会下载 CIFAR-10。移除 `--epochs 1` 即可使用配置文件中的训练轮数，重复训练时请指定新的输出目录。
+The first run downloads CIFAR-10. Omit `--epochs 1` to use the full schedule. Choose a fresh output directory for subsequent runs.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -116,4 +102,6 @@ python analyze.py --root outputs/probe --out outputs/probe --tables-only
 python position_control.py --checkpoint outputs/demo/best.pt
 ```
 
-仓库包含[六组配置与训练日志](results/training)，不包含权重。六份 `best.pt` 就绪后，按[实验记录](docs/protocol.md)中的目录约定运行 `python reproduce.py --runs outputs --data-dir data`，即可重新执行两种补边评估和位置编码对照。
+The [training archive](results/training) includes configurations and logs. To rerun all six checkpoints, supply the weights using the [protocol](docs/protocol.md) and run `python reproduce.py --runs outputs --data-dir data`.
+
+</details>
